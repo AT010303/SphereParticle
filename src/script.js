@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Inspector } from "three/addons/inspector/Inspector.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import {
+    color,
   deltaTime,
   dot,
   EPSILON,
@@ -136,17 +137,21 @@ lightsGui.add(ambientLight, "intensity", 0, 5, 0.01).name("ambientIntensity");
 /**
  * Sphere prticles
  */
-const count = 10;
+const count = 1000;
 
 //Buffers
 const positionsBuffer = instancedArray(count, "vec3");
 const velocitiesBuffer = instancedArray(count, "vec3");
+const heatBuffer = instancedArray(count, 'float');
 
 //Uniforms
-const radius = uniform(0.5);
+const radius = uniform(0.25);
 const gravityStrength = uniform(0.05);
 const impactDamping = uniform(0.05);
 const generalDamping = uniform(0.4);
+const heatDamping = uniform(3);
+const heatImpactStrength = uniform(30);
+const emissiveColor = uniform(color(0xff3f0f));
 
 //Computr
 const initCompute = Fn(() => {
@@ -171,6 +176,7 @@ const updateCompute = Fn(() => {
   //Buffers
   const aPosition = positionsBuffer.element(instanceIndex);
   const aVelocity = velocitiesBuffer.element(instanceIndex);
+  const aHeat = heatBuffer.element(instanceIndex);
 
   // Center gravity
   const toCenter = aPosition.negate().normalize();
@@ -184,6 +190,7 @@ const updateCompute = Fn(() => {
       // Buffers
       const bPosition = positionsBuffer.element(i);
       const bVelocity = velocitiesBuffer.element(i);
+      const bHeat = heatBuffer.element(i);
 
       //Relation to sphere A
       const delta = bPosition.sub(aPosition);
@@ -207,6 +214,11 @@ const updateCompute = Fn(() => {
           .mul(impactDamping.oneMinus());
         aVelocity.subAssign(impactVelocities);
         bVelocity.addAssign(impactVelocities);
+
+        //Impact heat
+        const heat = impactStrength.sub(0.01).max(0).mul(heatImpactStrength);
+        aHeat.addAssign(heat);
+        bHeat.addAssign(heat);
       });
     },
   );
@@ -216,6 +228,9 @@ const updateCompute = Fn(() => {
 
   //Apply damping
   aVelocity.mulAssign(generalDamping.mul(clampedDeltaTime).oneMinus());
+
+  // Heatdamping
+  aHeat.mulAssign(heatDamping.mul(clampedDeltaTime).oneMinus())
 })().compute(count);
 
 const geometry = new THREE.IcosahedronGeometry(1, 2);
@@ -233,6 +248,10 @@ material.positionNode = Fn(() => {
 
   return positionLocal;
 })();
+
+//Emmisive
+const heat = heatBuffer.element(instanceIndex);
+material.emissiveNode = emissiveColor.mul(heat);
 
 const mesh = new THREE.Mesh(geometry, material);
 mesh.castShadow = true;
@@ -253,6 +272,13 @@ sphereGui
 sphereGui
   .add(generalDamping, "value", 0, 1, 0.001)
   .name("genral damping Strength");
+sphereGui
+  .add(heatDamping, "value", 0, 10, 0.1)
+  .name("heat damping Strength");
+sphereGui
+  .add(heatImpactStrength, "value", 0, 10, 0.1)
+  .name("heat impact Strength");
+sphereGui.addColor(emissiveColor, 'value').name('emissiveColor');
 
 /**
  * Animate
