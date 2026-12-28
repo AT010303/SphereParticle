@@ -307,7 +307,7 @@ sphereGui
   .name("genral damping Strength");
 sphereGui.add(heatDamping, "value", 0, 10, 0.1).name("heat damping Strength");
 sphereGui
-  .add(heatImpactStrength, "value", 0, 10, 0.1)
+  .add(heatImpactStrength, "value", 0, 100, 0.1)
   .name("heat impact Strength");
 sphereGui.addColor(emissiveColor, "value").name("emissiveColor");
 sphereGui.add(cursorRadius, "value", 0, 5, 0.1).name("cursor radius");
