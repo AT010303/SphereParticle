@@ -4,9 +4,14 @@ import { Inspector } from "three/addons/inspector/Inspector.js";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import {
   deltaTime,
+  dot,
+  EPSILON,
   hash,
+  If,
   instancedArray,
   instanceIndex,
+  Loop,
+  max,
   pass,
   positionLocal,
   uniform,
@@ -140,6 +145,8 @@ const velocitiesBuffer = instancedArray(count, "vec3");
 //Uniforms
 const radius = uniform(0.5);
 const gravityStrength = uniform(0.05);
+const impactDamping = uniform(0.05);
+const generalDamping = uniform(0.4);
 
 //Computr
 const initCompute = Fn(() => {
@@ -170,8 +177,45 @@ const updateCompute = Fn(() => {
   const gravityVelocity = toCenter.mul(gravityStrength, clampedDeltaTime);
   aVelocity.addAssign(gravityVelocity);
 
+  // Sphere collision
+  Loop(
+    { start: instanceIndex.add(1), end: count, condition: "<", name: "i" },
+    ({ i }) => {
+      // Buffers
+      const bPosition = positionsBuffer.element(i);
+      const bVelocity = velocitiesBuffer.element(i);
+
+      //Relation to sphere A
+      const delta = bPosition.sub(aPosition);
+      const distance = delta.length();
+      const direction = delta.div(max(distance, EPSILON));
+
+      // Is touching
+      const radius2 = radius.mul(2);
+      If(distance.lessThan(radius2), () => {
+        //Move away by overlap distance
+        const overlap = radius2.sub(distance);
+        const avoidance = direction.mul(overlap.div(2));
+        aPosition.subAssign(avoidance);
+        bPosition.addAssign(avoidance);
+
+        //Apply impact velocities
+        const relativeVelocity = aVelocity.sub(bVelocity);
+        const impactStrength = dot(relativeVelocity, direction);
+        const impactVelocities = direction
+          .mul(impactStrength)
+          .mul(impactDamping.oneMinus());
+        aVelocity.subAssign(impactVelocities);
+        bVelocity.addAssign(impactVelocities);
+      });
+    },
+  );
+
   // Apply velocity
   aPosition.addAssign(aVelocity);
+
+  //Apply damping
+  aVelocity.mulAssign(generalDamping.mul(clampedDeltaTime).oneMinus());
 })().compute(count);
 
 const geometry = new THREE.IcosahedronGeometry(1, 2);
@@ -203,6 +247,12 @@ const sphereGui = renderer.inspector
   .close();
 sphereGui.add(radius, "value", 0, 1, 0.001).name("radius");
 sphereGui.add(gravityStrength, "value", 0, 0.1, 0.001).name("gravity Strength");
+sphereGui
+  .add(impactDamping, "value", 0, 0.1, 0.001)
+  .name("impact damping Strength");
+sphereGui
+  .add(generalDamping, "value", 0, 1, 0.001)
+  .name("genral damping Strength");
 
 /**
  * Animate
